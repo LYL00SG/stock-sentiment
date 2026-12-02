@@ -16,11 +16,16 @@ function el(tag, props = {}, text) {
   return e;
 }
 
+let usageScope = 'server'; // 'browser' on the hosted site, where the quota is shared by all visitors
+
 function showUsage(usage, limits) {
   if (!usage) return;
   const l = limits || { marketaux: 100, twelvedata: 800 };
   $('usage').textContent =
-    `API calls today (UTC): Marketaux ${usage.marketaux}/${l.marketaux}, Twelve Data ${usage.twelvedata}/${l.twelvedata}`;
+    usageScope === 'browser'
+      ? `API calls from this browser today (UTC): Marketaux ${usage.marketaux}, Twelve Data ${usage.twelvedata}. ` +
+        `The daily limits (${l.marketaux} and ${l.twelvedata}) are shared by everyone using this site.`
+      : `API calls today (UTC): Marketaux ${usage.marketaux}/${l.marketaux}, Twelve Data ${usage.twelvedata}/${l.twelvedata}`;
 }
 
 function setStatus(msg, isError = false) {
@@ -354,6 +359,7 @@ document.querySelector('#wl-table thead').addEventListener('click', (ev) => {
 fetch('/api/usage')
   .then((r) => r.json())
   .then((d) => {
+    usageScope = d.scope || 'server';
     showUsage(d.usage, d.limits);
     const missing = Object.entries(d.keys).filter(([, ok]) => !ok).map(([k]) => k);
     if (missing.length) setStatus(`Missing API key(s): ${missing.join(', ')}. Add them to .env (local) or the API keys panel (hosted).`, true);

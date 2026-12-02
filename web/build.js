@@ -4,7 +4,7 @@ const path = require('node:path');
 const esbuild = require('esbuild');
 
 const root = path.join(__dirname, '..');
-const docs = path.join(root, 'docs');
+const docs = process.env.PAGES_OUT_DIR || path.join(root, 'docs'); // docs/ is a build output (git-ignored); the override is for tests
 fs.mkdirSync(docs, { recursive: true });
 
 esbuild.buildSync({
@@ -19,8 +19,9 @@ esbuild.buildSync({
 
 for (const f of ['style.css', 'app.js']) fs.copyFileSync(path.join(root, 'public', f), path.join(docs, f));
 
-// Keys from .env are embedded in docs/config.js so visitors aren't asked for their own.
+// Keys (from the environment, or .env locally) are embedded in config.js so visitors aren't asked for their own.
 // Anything shipped to a browser is public: anyone who opens the site can read these keys.
+// config.js is a build output and is never committed; CI supplies the keys from repository secrets.
 require('dotenv').config({ path: path.join(root, '.env'), quiet: true });
 const embedded = {
   marketaux: process.env.MARKETAUX_API_KEY || '',

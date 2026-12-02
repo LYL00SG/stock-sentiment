@@ -33,14 +33,14 @@ Weights and thresholds are constants in `lib/signal.js`.
 
 ## GitHub Pages (static version)
 
-`docs/` is a static build of the same UI. Pages has no server, so the API runs inside the browser:
+The hosted site is a static build of the same UI. Pages has no server, so the API runs inside the browser:
 the page calls Marketaux and Twelve Data directly, and the cache, call counter and watchlist live in `localStorage`.
 
-- `npm run build:pages` embeds the keys from your `.env` into `docs/config.js`, so visitors aren't asked for any. **Those keys are then public**: anyone who opens the site (or the repo) can read them, and all visitors share your free-tier quota. Rotate them at the providers if they leak or get abused.
-- If `.env` has no keys at build time, the site shows an "API keys" panel instead and each visitor uses their own, stored only in their browser.
-- Rebuild after changing anything in `public/`, `lib/` or `web/`, then commit `docs/`.
-- Pages settings: deploy from branch `main`, folder `/docs`.
-- Data is per browser, so the watchlist and cache don't sync across devices.
+- **Deploys automatically** on every push to `main` (`.github/workflows/pages.yml`): it runs the tests, builds the site into `docs/` and publishes it. `docs/` is a build output and is not committed. Run `npm run build:pages` locally to preview it.
+- **Keys:** the workflow embeds the keys from the repository secrets `MARKETAUX_API_KEY` and `TWELVEDATA_API_KEY` into the built site, so visitors aren't asked for any. They never enter git, but **they are readable by anyone who opens the site**, and all visitors share your free-tier quota. Rotate them at the providers if they leak or get abused, then update the secrets.
+- With no secrets set, the site shows an "API keys" panel instead and each visitor uses their own, stored only in their browser.
+- The usage line on the hosted site counts this browser's calls only. The daily limits are shared by everyone.
+- Data is per browser, so the watchlist and cache don't sync across devices. Several tabs in the same browser share it safely.
 
 ## Free-tier budget
 

@@ -1,84 +1,19 @@
-// Runs the app's API inside the browser (GitHub Pages has no server).
-// Intercepts the page's own /api/* requests and answers them from localStorage + direct provider calls.
-const { createCacheCore } = require('../lib/cache-core');
-const { createWatchlistCore } = require('../lib/watchlist-core');
-const { createApi } = require('../lib/api');
+// Browser entry for the hosted site: wires the backend (web/backend.js) to the page.
+// GitHub Pages has no server, so the page's own /api/* requests are answered here instead of over the network.
+const { createBackend, KEYS } = require('./backend');
 
-const CACHE_KEY = 'ss_cache';
-const WATCHLIST_KEY = 'ss_watchlist';
-const KEYS_KEY = 'ss_keys';
-
-const read = (k) => {
-  try {
-    return JSON.parse(localStorage.getItem(k));
-  } catch {
-    return null;
-  }
-};
-
-const cacheStore = {
-  load: () => read(CACHE_KEY),
-  // On a full localStorage, drop the oldest cached tickers until it fits.
-  save(data) {
-    for (;;) {
-      try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify(data));
-        return;
-      } catch (err) {
-        const oldest = Object.keys(data.entries).sort((a, b) => data.entries[a].fetchedAt - data.entries[b].fetchedAt)[0];
-        if (!oldest) throw err;
-        delete data.entries[oldest];
-      }
-    }
-  },
-};
-
-const watchlistStore = {
-  load: () => read(WATCHLIST_KEY),
-  save: (tickers) => localStorage.setItem(WATCHLIST_KEY, JSON.stringify(tickers)),
-};
-
-// Keys embedded at build time (docs/config.js) win; otherwise the visitor's own keys from the panel.
-const embedded = window.__EMBEDDED_KEYS__;
-const getKeys = () => {
-  const k = embedded || read(KEYS_KEY) || {};
-  return { marketaux: k.marketaux || '', twelvedata: k.twelvedata || '' };
-};
-
-const api = createApi({ cache: createCacheCore(cacheStore), watchlist: createWatchlistCore(watchlistStore), getKeys });
+const embedded = window.__EMBEDDED_KEYS__; // set by docs/config.js when keys were embedded at build time
+const backend = createBackend({ storage: localStorage, embedded });
 
 const realFetch = window.fetch.bind(window);
-const json = (body, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-/** Same routes as server.js. `parts` is the path after /api/, e.g. ['analyze', 'AAPL']. */
-async function route(parts, searchParams, method) {
-  const [resource, ticker] = parts;
-  const sym = ticker && decodeURIComponent(ticker);
-  if (resource === 'usage') return api.usage();
-  if (resource === 'analyze' && sym) return api.analyze(sym, { cacheOnly: searchParams.get('cacheOnly') === '1' });
-  if (resource === 'watchlist' && !sym && method === 'GET') return api.watchlistState();
-  if (resource === 'watchlist' && sym && method === 'POST') return api.addToWatchlist(sym);
-  if (resource === 'watchlist' && sym && method === 'DELETE') return api.removeFromWatchlist(sym);
-  return null;
-}
-
-// Page requests to /api/* are answered locally; everything else (the providers) goes to the network.
 window.fetch = async (input, init) => {
-  const url = new URL(typeof input === 'string' ? input : input.url, location.href);
-  if (url.origin !== location.origin || !url.pathname.includes('/api/')) return realFetch(input, init);
-  const method = ((init && init.method) || 'GET').toUpperCase();
-  const parts = url.pathname.slice(url.pathname.indexOf('/api/') + 5).split('/').filter(Boolean);
-  try {
-    const body = await route(parts, url.searchParams, method);
-    return body ? json(body) : json({ error: 'Not found' }, 404);
-  } catch (err) {
-    const { status, body } = api.errorResponse(err);
-    return json(body, status);
-  }
+  const isRequest = typeof Request !== 'undefined' && input instanceof Request;
+  const url = new URL(isRequest ? input.url : String(input), location.href);
+  const method = ((init && init.method) || (isRequest && input.method) || 'GET').toUpperCase();
+  return (await backend.handle(url, method, location.origin)) || realFetch(input, init);
 };
 
-// ---- API keys panel: keys live only in this browser's localStorage ----
+// ---- API keys panel (only when no keys were embedded): keys live only in this browser's localStorage ----
 function el(tag, props = {}, text) {
   const e = document.createElement(tag);
   Object.assign(e, props);
@@ -87,7 +22,7 @@ function el(tag, props = {}, text) {
 }
 
 function keysPanel() {
-  const keys = getKeys();
+  const keys = backend.getKeys();
   const panel = el('details', { id: 'keys-panel', className: 'card' });
   panel.open = !keys.marketaux || !keys.twelvedata;
   panel.append(el('summary', {}, 'API keys'));
@@ -112,12 +47,12 @@ function keysPanel() {
   form.append(m.l, t.l, save, clear);
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
-    localStorage.setItem(KEYS_KEY, JSON.stringify({ marketaux: m.input.value.trim(), twelvedata: t.input.value.trim() }));
+    localStorage.setItem(KEYS.keys, JSON.stringify({ marketaux: m.input.value.trim(), twelvedata: t.input.value.trim() }));
     location.reload();
   });
   clear.addEventListener('click', () => {
     if (!confirm('Remove your keys, cached data and watchlist from this browser?')) return;
-    [KEYS_KEY, CACHE_KEY, WATCHLIST_KEY].forEach((k) => localStorage.removeItem(k));
+    Object.values(KEYS).forEach((k) => localStorage.removeItem(k));
     location.reload();
   });
   panel.append(form);
