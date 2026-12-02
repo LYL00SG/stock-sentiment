@@ -3,6 +3,7 @@ let chart = null;
 let currentSymbol = null;
 let wl = { items: [], max: 10 };
 let sort = { key: 'score', dir: -1 };
+let loading = false; // a watchlist load is running
 
 const fmt = (n, d = 2) => (n == null ? 'n/a' : Number(n).toFixed(d));
 const signed = (n) => (n == null ? 'n/a' : (n > 0 ? '+' : '') + Number(n).toFixed(2));
@@ -67,7 +68,7 @@ function renderHeadlines(list) {
         link = null;
       }
       body.append(link ? el('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, h.title) : el('span', {}, h.title));
-      const note = h.counted ? '' : ' · low relevance, not counted';
+      const note = h.counted ? '' : ' · not counted (low relevance or duplicate)';
       body.append(el('div', { className: 'meta' }, `${h.source || ''} · ${h.publishedAt ? new Date(h.publishedAt).toLocaleDateString() : ''}${note}`));
       if (!h.counted) li.style.opacity = '0.6';
       li.append(body);
@@ -174,11 +175,13 @@ function updateWatchBtn() {
   b.disabled = watching;
 }
 
+const SIGNAL_RANK = { BUY: 2, HOLD: 1, SELL: 0 };
+
 function sortValue(item, key) {
   const s = item.summary;
   switch (key) {
     case 'symbol': return item.symbol;
-    case 'signal': return s?.signal ? s.signal.score : null;
+    case 'signal': return s?.signal ? SIGNAL_RANK[s.signal.label] * 10 + s.signal.score : null; // group by label, then score
     case 'score': return s?.signal ? s.signal.score : null;
     case 'sentiment': return s?.signal?.sentimentScore ?? null;
     case 'momentum': return s?.signal?.momentumScore ?? null;
@@ -249,7 +252,7 @@ function loadCost() {
 function updateLoadBtn() {
   const b = $('wl-load');
   const c = loadCost();
-  b.disabled = c.todo.length === 0;
+  b.disabled = loading || c.todo.length === 0;
   b.textContent = c.todo.length
     ? `Load ${c.todo.length} ticker${c.todo.length > 1 ? 's' : ''} (up to ${c.news} news + ${c.prices} price calls)`
     : 'Watchlist up to date';
@@ -285,44 +288,48 @@ const STOP_CODES = ['rate_limited', 'bad_key', 'missing_key'];
 
 /** Loads stale/missing tickers one at a time; stops on the first limit or key error. */
 async function loadWatchlist() {
+  if (loading) return;
+  loading = true;
+  updateLoadBtn();
   const { todo } = loadCost();
-  const btn = $('wl-load');
-  btn.disabled = true;
   const skipped = [];
   const failed = [];
   let stopReason = null;
   let loaded = 0;
-  for (let i = 0; i < todo.length; i++) {
-    const sym = todo[i].symbol;
-    if (stopReason) {
-      skipped.push(sym);
-      continue;
+  try {
+    for (let i = 0; i < todo.length; i++) {
+      const sym = todo[i].symbol;
+      if (stopReason) {
+        skipped.push(sym);
+        continue;
+      }
+      wlMsg(`Loading ${sym} (${i + 1}/${todo.length})…`);
+      try {
+        const res = await fetch(`/api/analyze/${encodeURIComponent(sym)}`);
+        const d = await res.json();
+        showUsage(d.usage);
+        // A limit/key error can arrive as a 200 with a stale-cache warning, so check failedCodes too.
+        const codes = res.ok ? d.failedCodes || [] : [d.code];
+        if (codes.some((c) => STOP_CODES.includes(c))) {
+          stopReason = res.ok ? (d.warnings || []).join(' ') : d.error;
+          skipped.push(sym); // not refreshed, even if it fell back to cached data
+        } else if (res.ok) loaded++;
+        else failed.push(`${sym} (${d.error})`);
+      } catch {
+        stopReason = 'Could not reach the server.';
+        skipped.push(sym);
+      }
+      await refreshWatchlist();
     }
-    wlMsg(`Loading ${sym} (${i + 1}/${todo.length})…`);
-    try {
-      const res = await fetch(`/api/analyze/${encodeURIComponent(sym)}`);
-      const d = await res.json();
-      showUsage(d.usage);
-      const codes = res.ok ? d.failedCodes || [] : [d.code];
-      const stop = codes.find((c) => STOP_CODES.includes(c));
-      if (stop) {
-        stopReason = res.ok ? (d.warnings || []).join(' ') : d.error;
-        if (res.ok) loaded++;
-        else skipped.push(sym);
-      } else if (res.ok) loaded++;
-      else failed.push(`${sym} (${d.error})`);
-    } catch {
-      stopReason = 'Could not reach the server.';
-      skipped.push(sym);
-    }
-    await refreshWatchlist();
+  } finally {
+    loading = false;
+    const parts = [`Loaded ${loaded} of ${todo.length}.`];
+    if (stopReason) parts.push(`Stopped early: ${stopReason.replace(/\.\s*$/, '')}.`);
+    if (skipped.length) parts.push(`Not loaded: ${skipped.join(', ')}.`);
+    if (failed.length) parts.push(`Failed: ${failed.join('; ')}.`);
+    wlMsg(parts.join(' '));
+    updateLoadBtn();
   }
-  const parts = [`Loaded ${loaded} of ${todo.length}.`];
-  if (stopReason) parts.push(`Stopped early: ${stopReason.replace(/\.\s*$/, '')}.`);
-  if (skipped.length) parts.push(`Not loaded: ${skipped.join(', ')}.`);
-  if (failed.length) parts.push(`Failed: ${failed.join('; ')}.`);
-  wlMsg(parts.join(' '));
-  updateLoadBtn();
 }
 
 $('wl-load').addEventListener('click', loadWatchlist);

@@ -12,7 +12,7 @@ const keys = { marketaux: 'k', twelvedata: 'k' };
 const bars = Array.from({ length: 250 }, (_, i) => ({ date: `d${i}`, close: 100 + i }));
 const news = [1, 2, 3].map((n) => ({
   title: `t${n}`, url: 'https://x.test', source: 's', published_at: `2026-01-0${n}T00:00:00Z`,
-  entities: [{ symbol: 'AAPL', match_score: 10, sentiment_score: 0.5 }],
+  entities: [{ symbol: 'AAPL', match_score: 10 + n, sentiment_score: 0.3 + n / 10 }], // distinct stories
 }));
 
 test('analyze returns a BUY for positive news and uptrend, and caches', async () => {
@@ -70,6 +70,48 @@ test('failedCodes reports a rate limit that was downgraded to a warning', async 
   };
   const r = await analyze('AAPL', deps);
   assert.deepEqual(r.failedCodes, ['rate_limited']);
+});
+
+test('failedCodes still reports a rate limit when stale cache is served instead', async () => {
+  let t = 0;
+  const cache = tmpCache(() => t);
+  await analyze('AAPL', { cache, keys, fetchNews: async () => news, fetchPrices: async () => bars });
+  t = 7 * 60 * 60 * 1000;
+  const r = await analyze('AAPL', {
+    cache, keys,
+    fetchNews: async () => { throw new ApiError('limit', 429, 'rate_limited'); },
+    fetchPrices: async () => bars,
+  });
+  assert.ok(r.warnings.some((w) => /cached/i.test(w)));
+  assert.ok(r.failedCodes.includes('rate_limited'), 'stop code must not be hidden by the stale fallback');
+});
+
+test('overlapping lookups of one ticker share a single upstream call', async () => {
+  const cache = tmpCache();
+  let newsCalls = 0;
+  let priceCalls = 0;
+  const deps = {
+    cache, keys,
+    fetchNews: async () => { newsCalls++; await new Promise((r) => setTimeout(r, 20)); return news; },
+    fetchPrices: async () => { priceCalls++; await new Promise((r) => setTimeout(r, 20)); return bars; },
+  };
+  const [a, b] = await Promise.all([analyze('AAPL', deps), analyze('AAPL', deps)]);
+  assert.equal(newsCalls, 1);
+  assert.equal(priceCalls, 1);
+  assert.equal(a.signal.label, b.signal.label);
+});
+
+test('syndicated duplicates are listed but not counted', async () => {
+  const dup = (title, outlet) => ({
+    title, url: 'https://x.test', source: outlet, published_at: '2026-01-01T00:00:00Z',
+    entities: [{ symbol: 'AAPL', match_score: 20, sentiment_score: 0.9 }],
+  });
+  const dupNews = [dup('Same story', 'a.com'), dup('Same story!', 'b.com'), dup('Other wording', 'c.com')];
+  const r = await analyze('AAPL', { cache: tmpCache(), keys, fetchNews: async () => dupNews, fetchPrices: async () => bars });
+  assert.equal(r.headlines.length, 3);
+  assert.equal(r.headlines.filter((h) => h.counted).length, 1);
+  assert.equal(r.signal.articleCount, 1);
+  assert.equal(r.signal.lowConfidence, true);
 });
 
 test('unknown ticker surfaces a not_found error', async () => {

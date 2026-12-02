@@ -85,7 +85,8 @@ app.delete('/api/watchlist/:ticker', async (req, res) => {
 });
 
 const port = Number(process.env.PORT) || 3000;
-app.listen(port, () => {
+// Loopback only: the API has no auth and every lookup spends your free-tier quota.
+app.listen(port, '127.0.0.1', () => {
   console.log(`Stock sentiment app: http://localhost:${port}`);
   if (!keys.marketaux) console.warn('Warning: MARKETAUX_API_KEY is not set (see .env.example)');
   if (!keys.twelvedata) console.warn('Warning: TWELVEDATA_API_KEY is not set (see .env.example)');

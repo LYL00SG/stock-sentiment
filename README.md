@@ -18,7 +18,7 @@ Experimental and educational only. **Not financial advice.**
 
 Score from -1 to +1 = 50% sentiment + 50% momentum.
 
-- **Sentiment**: Marketaux's per-ticker score for ~9 articles from the last 7 days, averaged and weighted by article relevance. Articles with a Marketaux relevance score under 5 are still listed (dimmed) but not counted.
+- **Sentiment**: Marketaux's per-ticker score for ~9 articles from the last 7 days, averaged and weighted by article relevance. Articles with a Marketaux relevance score under 5 are still listed (dimmed) but not counted, and so are repeat copies of the same story from other outlets.
 - **Momentum**: average of two checks (+1 / -1 each): price vs 50-day average, and 50-day vs 200-day average.
 - **Buy** at +0.25 or above, **Sell** at -0.25 or below, otherwise **Hold**. Fewer than 3 articles (or one data source missing) is flagged "low confidence".
 

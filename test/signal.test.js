@@ -27,6 +27,16 @@ test('sentimentScore drops articles below the relevance cutoff', () => {
   assert.equal(s.isCounted({ sentiment_score: 0.5 }), true, 'missing relevance counts');
 });
 
+test('dedupeArticles collapses same title or identical sentiment+relevance', () => {
+  const a = (title, sent, match) => ({ title, entities: [{ symbol: 'AAPL', sentiment_score: sent, match_score: match }] });
+  const out = s.dedupeArticles(
+    [a('Big news today', 0.5, 20), a('BIG NEWS, today', 0.1, 9), a('Reworded copy', 0.5, 20), a('Different', -0.2, 30)],
+    'AAPL'
+  );
+  assert.deepEqual(out.map((x) => x.title), ['Big news today', 'Different']);
+  assert.equal(s.sentimentScore([a('x', 1, 20), a('x', 1, 20)], 'AAPL').count, 1);
+});
+
 test('sentimentScore with no usable articles is null', () => {
   assert.deepEqual(s.sentimentScore([], 'AAPL'), { score: null, count: 0 });
   assert.equal(s.sentimentScore([art('MSFT', 1, 5)], 'AAPL').score, null);
