@@ -31,6 +31,16 @@ Weights and thresholds are constants in `lib/signal.js`.
 - **Load watchlist** refreshes missing or stale tickers one at a time and shows the worst-case call cost first. It stops at the first rate-limit or key error, keeps what it loaded, and lists the tickers it skipped.
 - The list is stored in `.cache/watchlist.json`.
 
+## Recent positive news
+
+A panel above the watchlist lists US stocks in strongly positive recent news, filterable by industry (Marketaux's 11 industries).
+It is built from a small sample (3 articles per industry call, last 48 hours, entity sentiment of +0.25 or more), not the whole market. Rows are ranked by relevance-weighted sentiment, then by distinct stories; fewer than 2 stories is flagged "limited data". Clicking a row runs the full analysis for that ticker.
+
+- **Local app:** opening the page reads the cached snapshot (`.cache/trending.json`) and spends no calls. **Load trending** rebuilds it (11 Marketaux calls) and is disabled while the snapshot is under 6 hours old. `npm run trending` does the same from the command line.
+- **Hosted site:** the scheduled workflow (every 6 hours, plus a manual "Run workflow") builds `trending.json` with the secret key and publishes it. Ordinary pushes reuse the snapshot that is already live and spend no calls. A failed run publishes nothing, so the last good snapshot stays up and GitHub emails you. Snapshots older than 24 hours are marked stale.
+- Budget: 44 calls a day for snapshots, leaving about 56 for lookups. To snapshot every 12 hours instead, change the cron line in `.github/workflows/pages.yml`.
+- GitHub pauses scheduled workflows in a public repo after 60 days without repository activity, and scheduled runs can start late.
+
 ## GitHub Pages (static version)
 
 The hosted site is a static build of the same UI. Pages has no server, so the API runs inside the browser:

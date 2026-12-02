@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { fetchNews, fetchPrices } = require('../lib/providers');
+const { fetchNews, fetchPrices, fetchIndustryNews } = require('../lib/providers');
 
 const realFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = realFetch; });
@@ -57,6 +57,36 @@ test('fetchNews maps 401 / 402 / 429 / missing key / network errors', async () =
   await assert.rejects(() => fetchNews('AAPL', { apiKey: '', countCall() {} }), (e) => e.code === 'missing_key');
   stub(new Error('boom'));
   await assert.rejects(() => fetchNews('AAPL', opts()), (e) => e.code === 'network');
+});
+
+test('fetchIndustryNews makes one filtered request and keeps industry and type', async () => {
+  const urls = stub(json({
+    data: [{
+      uuid: 'u1', title: 'Chips rally', url: 'https://x.test', source: 's', published_at: '2026-01-01T00:00:00Z',
+      entities: [{ symbol: 'NVDA', name: 'Nvidia', industry: 'Technology', type: 'equity', match_score: 20, sentiment_score: 0.7, highlights: ['dropped'] }],
+    }],
+  }));
+  const o = { ...opts(), hours: 48, minSentiment: 0.25 };
+  const out = await fetchIndustryNews('Financial Services', o);
+  assert.deepEqual(out[0].entities[0], { symbol: 'NVDA', name: 'Nvidia', industry: 'Technology', type: 'equity', match_score: 20, sentiment_score: 0.7 });
+  assert.equal(urls.length, 1);
+  const q = new URL(urls[0]).searchParams;
+  assert.equal(q.get('industries'), 'Financial Services');
+  assert.equal(q.get('entity_types'), 'equity');
+  assert.equal(q.get('countries'), 'us');
+  assert.equal(q.get('sentiment_gte'), '0.25');
+  assert.equal(q.get('limit'), '3');
+  assert.ok(q.get('published_after'));
+  assert.deepEqual(o.calls, ['marketaux']);
+});
+
+test('fetchIndustryNews maps errors like the ticker fetch does', async () => {
+  const o = () => ({ ...opts(), hours: 48, minSentiment: 0.25 });
+  stub(json({ error: { message: 'bad' } }, 401));
+  await assert.rejects(() => fetchIndustryNews('Energy', o()), (e) => e.code === 'bad_key');
+  stub(json({}, 429));
+  await assert.rejects(() => fetchIndustryNews('Energy', o()), (e) => e.code === 'rate_limited');
+  await assert.rejects(() => fetchIndustryNews('Energy', { apiKey: '', countCall() {}, hours: 48, minSentiment: 0.25 }), (e) => e.code === 'missing_key');
 });
 
 test('fetchPrices returns ascending numeric closes', async () => {

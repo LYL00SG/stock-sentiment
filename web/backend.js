@@ -9,8 +9,9 @@ const KEYS = { cache: 'ss_cache', watchlist: 'ss_watchlist', keys: 'ss_keys' };
 /**
  * storage: { getItem, setItem, removeItem } (localStorage).
  * embedded: { marketaux, twelvedata } keys baked in at build time, or null to use the visitor's own.
+ * loadTrending: async () => snapshot|null, reads the static trending.json published with the site.
  */
-function createBackend({ storage, embedded }) {
+function createBackend({ storage, embedded, loadTrending = async () => null }) {
   const read = (k) => {
     try {
       return JSON.parse(storage.getItem(k));
@@ -54,6 +55,8 @@ function createBackend({ storage, embedded }) {
     watchlist: createWatchlistCore(watchlistStore),
     getKeys,
     scope: 'browser',
+    // The hosted snapshot is built by the scheduled workflow; visitors can only read it.
+    trending: { canRefresh: false, get: loadTrending },
   });
 
   const json = (body, status = 200) =>
@@ -69,8 +72,10 @@ function createBackend({ storage, embedded }) {
   /** Same routes as server.js. `parts` is the path after /api/, e.g. ['analyze', 'AAPL']. */
   async function route(parts, searchParams, method) {
     const [resource, ticker] = parts;
-    const sym = ticker && safeDecode(ticker);
+    const sym = resource === 'trending' ? null : ticker && safeDecode(ticker);
     if (resource === 'usage') return api.usage();
+    if (resource === 'trending' && !ticker && method === 'GET') return api.trending();
+    if (resource === 'trending' && ticker === 'refresh' && method === 'POST') return api.refreshTrending();
     if (resource === 'analyze' && sym) return api.analyze(sym, { cacheOnly: searchParams.get('cacheOnly') === '1' });
     if (resource === 'watchlist' && !sym && method === 'GET') return api.watchlistState();
     if (resource === 'watchlist' && sym && method === 'POST') return api.addToWatchlist(sym);

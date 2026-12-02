@@ -3,6 +3,11 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  # Every 6 hours: rebuild the trending snapshot (11 Marketaux calls). Scheduled runs only fire on the default
+  # branch, can start late, and GitHub pauses them after 60 days without repository activity.
+  schedule:
+    - cron: '17 */6 * * *'
+  # "Run workflow" button: also rebuilds the snapshot.
   workflow_dispatch:
 
 permissions:
@@ -10,9 +15,11 @@ permissions:
   pages: write
   id-token: write
 
+# Never cancel a run in progress: a push landing mid-way through a scheduled snapshot would throw away
+# the Marketaux calls it already spent. Runs queue instead.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -35,6 +42,24 @@ jobs:
           MARKETAUX_API_KEY: ${{ secrets.MARKETAUX_API_KEY }}
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
       - uses: actions/configure-pages@v5
+        id: pages
+      # Only scheduled and manual runs spend Marketaux calls. If this fails, the job stops before deploying,
+      # so the site keeps serving the last good snapshot and the failed run emails you.
+      - name: Build trending snapshot (scheduled / manual runs)
+        if: github.event_name != 'push'
+        run: node scripts/trending.js --out docs/trending.json
+        env:
+          MARKETAUX_API_KEY: ${{ secrets.MARKETAUX_API_KEY }}
+      # Pushes reuse the snapshot that is already live (none yet is fine: the panel says so).
+      - name: Reuse the live trending snapshot (pushes)
+        if: github.event_name == 'push'
+        run: |
+          if curl -fsSL "${{ steps.pages.outputs.base_url }}/trending.json" -o docs/trending.json              && node -e "const s=JSON.parse(require('fs').readFileSync('docs/trending.json','utf8'));process.exit(typeof s.generatedAt==='number'?0:1)"; then
+            echo "Reused the live snapshot."
+          else
+            rm -f docs/trending.json
+            echo "No live snapshot to reuse."
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs

@@ -22,6 +22,29 @@
   <div id="status" role="status" aria-live="polite"></div>
   <div id="warnings"></div>
 
+  <section id="trending" class="card">
+    <div class="wl-head">
+      <h2>Recent positive news</h2>
+      <div class="tr-controls">
+        <label class="sr" for="tr-industry">Industry</label>
+        <select id="tr-industry"></select>
+        <button id="tr-load" type="button" class="secondary" hidden>Load trending</button>
+      </div>
+    </div>
+    <div id="tr-msg" class="usage" role="status" aria-live="polite"></div>
+    <div class="table-wrap" id="tr-wrap" hidden>
+      <table id="tr-table">
+        <thead>
+          <tr><th>#</th><th>Ticker</th><th>Company</th><th>Industry</th><th>Sentiment</th><th>Stories</th></tr>
+        </thead>
+        <tbody id="tr-body"></tbody>
+      </table>
+    </div>
+    <p id="tr-empty" class="usage" hidden></p>
+    <p class="usage">Built from a small sample of recent, strongly positive US stock news (3 articles per industry). It is not a market-wide ranking. Click a row for the full analysis.</p>
+    <p class="disclaimer">Not financial advice. Positive news does not mean a stock will rise.</p>
+  </section>
+
   <section id="watchlist" class="card">
     <div class="wl-head">
       <h2>Watchlist</h2>

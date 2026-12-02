@@ -367,3 +367,103 @@ fetch('/api/usage')
   .catch(() => {});
 
 refreshWatchlist(); // cache-only: spends no API calls
+
+// ---------- Recent positive news (trending snapshot) ----------
+
+let tr = null; // last /api/trending response
+
+const trMsg = (m) => ($('tr-msg').textContent = m);
+
+function ageText(ms) {
+  const h = Math.floor(ms / 3600000);
+  return h < 1 ? 'less than an hour ago' : h < 48 ? `${h} hour${h > 1 ? 's' : ''} ago` : `${Math.floor(h / 24)} days ago`;
+}
+
+function renderTrending() {
+  if (!tr) return;
+  const sel = $('tr-industry');
+  if (!sel.options.length) {
+    sel.append(el('option', { value: '' }, 'All industries'));
+    tr.industries.forEach((i) => sel.append(el('option', { value: i }, i)));
+  }
+  const snap = tr.snapshot;
+  const rows = snap ? (sel.value ? snap.industries[sel.value] || [] : snap.all) : [];
+  $('tr-wrap').hidden = rows.length === 0;
+  $('tr-empty').hidden = rows.length > 0;
+  $('tr-empty').textContent = !snap
+    ? tr.canEverRefresh
+      ? `No snapshot yet. Use "Load trending" (${tr.refreshCost} calls).`
+      : 'No snapshot yet. It is built automatically every 6 hours.'
+    : 'No stocks in this industry in the latest snapshot.';
+  $('tr-body').replaceChildren(
+    ...rows.map((r, i) => {
+      const tr_ = el('tr');
+      tr_.dataset.symbol = r.symbol;
+      if (r.headline) tr_.title = `${r.headline.title} (${r.headline.source || 'unknown source'})`;
+      tr_.append(
+        el('td', {}, String(i + 1)),
+        el('td', {}, r.symbol),
+        el('td', {}, r.name),
+        el('td', {}, r.industry),
+        el('td', {}, signed(r.sentiment)),
+        el('td', {}, r.limited ? `${r.stories} (limited data)` : String(r.stories))
+      );
+      return tr_;
+    })
+  );
+  trMsg(
+    snap
+      ? `Snapshot built ${when(snap.generatedAt)} (${ageText(tr.ageMs)}).${tr.stale ? ' This snapshot is more than 24 hours old.' : ''}`
+      : ''
+  );
+  updateTrendingButton();
+}
+
+function updateTrendingButton() {
+  const btn = $('tr-load');
+  btn.hidden = !tr.canEverRefresh;
+  btn.disabled = !tr.canRefresh;
+  btn.textContent = `Load trending (${tr.refreshCost} calls)`;
+  btn.title = tr.canRefresh ? '' : 'The snapshot is under 6 hours old.';
+}
+
+async function refreshTrending() {
+  try {
+    tr = await (await fetch('/api/trending')).json();
+    renderTrending();
+  } catch {
+    trMsg('Could not load the trending snapshot.');
+  }
+}
+
+$('tr-industry').addEventListener('change', renderTrending);
+$('tr-body').addEventListener('click', (ev) => {
+  const row = ev.target.closest('tr');
+  if (!row) return;
+  $('ticker').value = row.dataset.symbol;
+  showTicker(row.dataset.symbol); // full analysis: 3 news + 1 price call if not cached
+  $('search').scrollIntoView({ behavior: 'smooth' });
+});
+$('tr-load').addEventListener('click', async () => {
+  const btn = $('tr-load');
+  btn.disabled = true;
+  trMsg(`Loading trending news (${tr.refreshCost} calls)…`);
+  try {
+    const res = await fetch('/api/trending/refresh', { method: 'POST' });
+    const d = await res.json();
+    if (!res.ok) {
+      trMsg(d.error || 'Could not build the snapshot.');
+      showUsage(d.usage);
+    } else {
+      tr = d;
+      renderTrending();
+      fetch('/api/usage').then((r) => r.json()).then((u) => showUsage(u.usage, u.limits)).catch(() => {});
+    }
+  } catch {
+    trMsg('Could not reach the server.');
+  } finally {
+    updateTrendingButton(); // leave any error message on screen
+  }
+});
+
+refreshTrending(); // reads the cached snapshot: spends no API calls

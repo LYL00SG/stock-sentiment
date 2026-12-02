@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test \"test/*.test.js\"",
-    "build:pages": "node web/build.js"
+    "build:pages": "node web/build.js",
+    "trending": "node scripts/trending.js"
   },
   "license": "MIT",
   "dependencies": {

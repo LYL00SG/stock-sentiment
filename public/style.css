@@ -102,6 +102,15 @@ tbody tr.unloaded td { color: var(--muted); }
 .rm { background: none; border: 0; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: 0 6px; }
 .rm:hover { color: var(--sell); }
 
+#trending { margin-top: 16px; }
+.tr-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tr-controls select {
+  padding: 8px 10px; font-size: .9rem; background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+}
+.tr-controls select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#tr-body tr { cursor: pointer; }
+#trending .disclaimer { margin: 8px 0 0; }
 #keys-panel { margin-top: 16px; }
 #keys-panel summary { cursor: pointer; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-size: 1rem; }
 .keys-form { display: grid; gap: 10px; margin-top: 8px; }

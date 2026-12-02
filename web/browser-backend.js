@@ -3,9 +3,22 @@
 const { createBackend, KEYS } = require('./backend');
 
 const embedded = window.__EMBEDDED_KEYS__; // set by docs/config.js when keys were embedded at build time
-const backend = createBackend({ storage: localStorage, embedded });
-
 const realFetch = window.fetch.bind(window);
+
+// trending.json is published next to the page by the workflow; missing or unreadable means "no snapshot yet".
+async function loadTrending() {
+  try {
+    const res = await realFetch(new URL('trending.json', location.href), { cache: 'no-cache' });
+    if (!res.ok) return null;
+    const snapshot = await res.json();
+    return snapshot && typeof snapshot.generatedAt === 'number' ? snapshot : null;
+  } catch {
+    return null;
+  }
+}
+
+const backend = createBackend({ storage: localStorage, embedded, loadTrending });
+
 window.fetch = async (input, init) => {
   const isRequest = typeof Request !== 'undefined' && input instanceof Request;
   const url = new URL(isRequest ? input.url : String(input), location.href);
@@ -56,7 +69,7 @@ function keysPanel() {
     location.reload();
   });
   panel.append(form);
-  document.getElementById('watchlist').before(panel);
+  document.getElementById('trending').before(panel);
 }
 
 if (!embedded) keysPanel();
