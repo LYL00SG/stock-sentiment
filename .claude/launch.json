@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "stock-sentiment", "runtimeExecutable": "node", "runtimeArgs": ["server.js"], "port": 3000 }
+    { "name": "stock-sentiment", "runtimeExecutable": "node", "runtimeArgs": ["server.js"], "port": 3000 },
+    { "name": "pages-preview", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "8080", "--bind", "127.0.0.1", "--directory", "docs"], "port": 8080 }
   ]
 }

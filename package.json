@@ -5,11 +5,15 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "build:pages": "node web/build.js"
   },
   "license": "MIT",
   "dependencies": {
     "dotenv": "^18.0.10",
     "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

@@ -102,6 +102,14 @@ tbody tr.unloaded td { color: var(--muted); }
 .rm { background: none; border: 0; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: 0 6px; }
 .rm:hover { color: var(--sell); }
 
+#keys-panel { margin-top: 16px; }
+#keys-panel summary { cursor: pointer; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-size: 1rem; }
+.keys-form { display: grid; gap: 10px; margin-top: 8px; }
+.keys-form label { display: grid; gap: 4px; color: var(--muted); font-size: .85rem; }
+.keys-form input { padding: 10px 12px; font-size: 1rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
+.keys-form input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.keys-form button { justify-self: start; }
+
 @media (max-width: 640px) {
   .grid { grid-template-columns: 1fr; }
   .headlines li { flex-direction: column; gap: 4px; }

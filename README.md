@@ -31,6 +31,17 @@ Weights and thresholds are constants in `lib/signal.js`.
 - **Load watchlist** refreshes missing or stale tickers one at a time and shows the worst-case call cost first. It stops at the first rate-limit or key error, keeps what it loaded, and lists the tickers it skipped.
 - The list is stored in `.cache/watchlist.json`.
 
+## GitHub Pages (static version)
+
+`docs/` is a static build of the same UI. Pages has no server, so the API runs inside the browser:
+the page calls Marketaux and Twelve Data directly, and the cache, call counter and watchlist live in `localStorage`.
+
+- `npm run build:pages` embeds the keys from your `.env` into `docs/config.js`, so visitors aren't asked for any. **Those keys are then public**: anyone who opens the site (or the repo) can read them, and all visitors share your free-tier quota. Rotate them at the providers if they leak or get abused.
+- If `.env` has no keys at build time, the site shows an "API keys" panel instead and each visitor uses their own, stored only in their browser.
+- Rebuild after changing anything in `public/`, `lib/` or `web/`, then commit `docs/`.
+- Pages settings: deploy from branch `main`, folder `/docs`.
+- Data is per browser, so the watchlist and cache don't sync across devices.
+
 ## Free-tier budget
 
 A new ticker costs 3 Marketaux calls (limit 100/day) and 1 Twelve Data call (limit 800/day).

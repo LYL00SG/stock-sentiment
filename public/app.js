@@ -356,7 +356,7 @@ fetch('/api/usage')
   .then((d) => {
     showUsage(d.usage, d.limits);
     const missing = Object.entries(d.keys).filter(([, ok]) => !ok).map(([k]) => k);
-    if (missing.length) setStatus(`Missing API key(s) in .env: ${missing.join(', ')}`, true);
+    if (missing.length) setStatus(`Missing API key(s): ${missing.join(', ')}. Add them to .env (local) or the API keys panel (hosted).`, true);
   })
   .catch(() => {});
 
