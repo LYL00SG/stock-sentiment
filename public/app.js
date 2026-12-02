@@ -1,0 +1,356 @@
+const $ = (id) => document.getElementById(id);
+let chart = null;
+let currentSymbol = null;
+let wl = { items: [], max: 10 };
+let sort = { key: 'score', dir: -1 };
+
+const fmt = (n, d = 2) => (n == null ? 'n/a' : Number(n).toFixed(d));
+const signed = (n) => (n == null ? 'n/a' : (n > 0 ? '+' : '') + Number(n).toFixed(2));
+const when = (ms) => (ms ? new Date(ms).toLocaleString() : 'n/a');
+
+function el(tag, props = {}, text) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function showUsage(usage, limits) {
+  if (!usage) return;
+  const l = limits || { marketaux: 100, twelvedata: 800 };
+  $('usage').textContent =
+    `API calls today (UTC): Marketaux ${usage.marketaux}/${l.marketaux}, Twelve Data ${usage.twelvedata}/${l.twelvedata}`;
+}
+
+function setStatus(msg, isError = false) {
+  const s = $('status');
+  s.textContent = msg;
+  s.className = isError ? 'error' : '';
+}
+
+function renderWarnings(list) {
+  const box = $('warnings');
+  box.replaceChildren(...list.map((w) => el('div', { className: 'warning' }, w)));
+}
+
+function renderWhy(d) {
+  const s = d.signal;
+  const rows = [
+    ['Sentiment (50%)', s.sentimentScore == null ? 'n/a' : `${signed(s.sentimentScore)} from ${s.articleCount} relevant article(s), relevance-weighted`],
+    ['Momentum (50%)', s.momentumScore == null ? 'n/a' : signed(s.momentumScore)],
+  ];
+  if (d.momentum) {
+    rows.push(['Price', fmt(d.momentum.price)]);
+    rows.push(['50-day average', fmt(d.momentum.ma50)]);
+    rows.push(['200-day average', fmt(d.momentum.ma200)]);
+  }
+  rows.push(['Rule', 'Buy ≥ +0.25, Sell ≤ -0.25, otherwise Hold']);
+  $('why').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+}
+
+function renderHeadlines(list) {
+  const ul = $('headlines');
+  if (!list.length) {
+    ul.replaceChildren(el('li', {}, 'No recent headlines found.'));
+    return;
+  }
+  ul.replaceChildren(
+    ...list.map((h) => {
+      const li = el('li');
+      li.append(el('span', { className: `tag ${h.tag}` }, `${h.tag} ${h.score == null ? '' : signed(h.score)}`.trim()));
+      const body = el('div');
+      let link;
+      try {
+        const u = new URL(h.url);
+        link = u.protocol === 'http:' || u.protocol === 'https:' ? h.url : null;
+      } catch {
+        link = null;
+      }
+      body.append(link ? el('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, h.title) : el('span', {}, h.title));
+      const note = h.counted ? '' : ' · low relevance, not counted';
+      body.append(el('div', { className: 'meta' }, `${h.source || ''} · ${h.publishedAt ? new Date(h.publishedAt).toLocaleDateString() : ''}${note}`));
+      if (!h.counted) li.style.opacity = '0.6';
+      li.append(body);
+      return li;
+    })
+  );
+}
+
+function renderChart(c) {
+  if (chart) chart.destroy();
+  if (!c || typeof Chart === 'undefined') return;
+  const line = (label, data, color, width = 1.5) => ({
+    label, data, borderColor: color, borderWidth: width, pointRadius: 0, tension: 0.1, spanGaps: false,
+  });
+  chart = new Chart($('chart'), {
+    type: 'line',
+    data: {
+      labels: c.dates,
+      datasets: [
+        line('Close', c.close, '#e6eaf0', 2),
+        line('50-day avg', c.ma50, '#5b9dff'),
+        line('200-day avg', c.ma200, '#f5b942'),
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: { ticks: { color: '#8b95a5', maxTicksLimit: 8 }, grid: { color: '#262d38' } },
+        y: { ticks: { color: '#8b95a5' }, grid: { color: '#262d38' } },
+      },
+      plugins: { legend: { labels: { color: '#e6eaf0' } } },
+    },
+  });
+}
+
+function render(d) {
+  $('result').hidden = false;
+  $('sym').textContent = d.symbol;
+  currentSymbol = d.symbol;
+  const s = d.signal;
+  if (s) {
+    const b = $('badge');
+    b.textContent = s.label;
+    b.className = `badge ${s.label}`;
+    $('score').textContent = `Score ${signed(s.score)} (range -1 to +1)`;
+    $('lowconf').hidden = !s.lowConfidence;
+    renderWhy(d);
+  }
+  renderChart(d.chart);
+  renderHeadlines(d.headlines);
+  renderWarnings(d.warnings);
+  $('disclaimer').textContent = d.disclaimer;
+  $('updated').textContent = `News updated: ${when(d.updated.news)} · Prices updated: ${when(d.updated.prices)}`;
+  showUsage(d.usage);
+  updateWatchBtn();
+}
+
+/** Analyze a ticker and show it. cacheOnly never spends API calls. */
+async function showTicker(t, cacheOnly = false) {
+  const btn = $('search').querySelector('button');
+  btn.disabled = true;
+  setStatus(`${cacheOnly ? 'Opening' : 'Analyzing'} ${t.toUpperCase()}…`);
+  renderWarnings([]);
+  try {
+    const res = await fetch(`/api/analyze/${encodeURIComponent(t)}${cacheOnly ? '?cacheOnly=1' : ''}`);
+    const data = await res.json();
+    if (!res.ok) {
+      $('result').hidden = true;
+      currentSymbol = null;
+      setStatus(data.error || 'Something went wrong.', true);
+      showUsage(data.usage);
+      return;
+    }
+    setStatus('');
+    render(data);
+    if (!cacheOnly) refreshWatchlist(); // newly fetched data may change a row
+  } catch {
+    $('result').hidden = true;
+    setStatus('Could not reach the server. Is it running?', true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('search').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const t = $('ticker').value.trim();
+  if (t) showTicker(t);
+});
+
+// ---------- Watchlist ----------
+
+const wlMsg = (m) => ($('wl-msg').textContent = m);
+const inWatchlist = (sym) => wl.items.some((i) => i.symbol === sym);
+
+function updateWatchBtn() {
+  const b = $('watch-btn');
+  b.hidden = !currentSymbol;
+  if (!currentSymbol) return;
+  const watching = inWatchlist(currentSymbol);
+  b.textContent = watching ? 'Watching ✓' : '+ Watch';
+  b.disabled = watching;
+}
+
+function sortValue(item, key) {
+  const s = item.summary;
+  switch (key) {
+    case 'symbol': return item.symbol;
+    case 'signal': return s?.signal ? s.signal.score : null;
+    case 'score': return s?.signal ? s.signal.score : null;
+    case 'sentiment': return s?.signal?.sentimentScore ?? null;
+    case 'momentum': return s?.signal?.momentumScore ?? null;
+    case 'price': return s?.price ?? null;
+    case 'updated': return s?.updated?.prices ?? null;
+    default: return null;
+  }
+}
+
+function sortedItems() {
+  const { key, dir } = sort;
+  return [...wl.items].sort((a, b) => {
+    const x = sortValue(a, key);
+    const y = sortValue(b, key);
+    if (x == null && y == null) return a.symbol.localeCompare(b.symbol);
+    if (x == null) return 1; // unloaded rows always last
+    if (y == null) return -1;
+    return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
+  });
+}
+
+function renderWatchlist() {
+  $('wl-empty').hidden = wl.items.length > 0;
+  $('wl-wrap').hidden = wl.items.length === 0;
+  document.querySelectorAll('#wl-table th button').forEach((b) => {
+    const on = b.dataset.sort === sort.key;
+    b.classList.toggle('sorted', on);
+    b.textContent = b.textContent.replace(/ [▲▼]$/, '') + (on ? (sort.dir > 0 ? ' ▲' : ' ▼') : '');
+  });
+  $('wl-body').replaceChildren(
+    ...sortedItems().map((item) => {
+      const s = item.summary;
+      const sig = s?.signal;
+      const tr = el('tr', { className: s ? '' : 'unloaded' });
+      tr.dataset.symbol = item.symbol;
+      tr.append(el('td', {}, item.symbol));
+      const sigTd = el('td');
+      if (sig) sigTd.append(el('span', { className: `sig ${sig.label}` }, sig.label + (sig.lowConfidence ? ' (low conf.)' : '')));
+      else sigTd.textContent = 'not loaded';
+      tr.append(sigTd);
+      tr.append(el('td', {}, sig ? signed(sig.score) : '–'));
+      tr.append(el('td', {}, sig ? signed(sig.sentimentScore) : '–'));
+      tr.append(el('td', {}, sig ? signed(sig.momentumScore) : '–'));
+      tr.append(el('td', {}, s && s.price != null ? fmt(s.price) : '–'));
+      const stale = item.needs.news || item.needs.prices;
+      tr.append(el('td', {}, s ? `${when(s.updated.prices || s.updated.news)}${stale ? ' (stale)' : ''}` : '–'));
+      const rmTd = el('td');
+      const rm = el('button', { type: 'button', className: 'rm', title: `Remove ${item.symbol}`, ariaLabel: `Remove ${item.symbol} from watchlist` }, '×');
+      rm.dataset.remove = item.symbol;
+      rmTd.append(rm);
+      tr.append(rmTd);
+      return tr;
+    })
+  );
+  updateLoadBtn();
+  updateWatchBtn();
+}
+
+function loadCost() {
+  const todo = wl.items.filter((i) => i.needs.news || i.needs.prices);
+  return {
+    todo,
+    news: todo.filter((i) => i.needs.news).length * 3, // upper bound: 3 pages per ticker
+    prices: todo.filter((i) => i.needs.prices).length,
+  };
+}
+
+function updateLoadBtn() {
+  const b = $('wl-load');
+  const c = loadCost();
+  b.disabled = c.todo.length === 0;
+  b.textContent = c.todo.length
+    ? `Load ${c.todo.length} ticker${c.todo.length > 1 ? 's' : ''} (up to ${c.news} news + ${c.prices} price calls)`
+    : 'Watchlist up to date';
+}
+
+function applyWatchlist(d) {
+  wl = d;
+  renderWatchlist();
+  showUsage(d.usage, d.limits);
+}
+
+async function refreshWatchlist() {
+  try {
+    applyWatchlist(await (await fetch('/api/watchlist')).json());
+  } catch {
+    wlMsg('Could not load the watchlist.');
+  }
+}
+
+async function watchlistRequest(method, sym) {
+  try {
+    const res = await fetch(`/api/watchlist/${encodeURIComponent(sym)}`, { method });
+    const d = await res.json();
+    if (!res.ok) return wlMsg(d.error || 'Watchlist request failed.');
+    wlMsg('');
+    applyWatchlist(d);
+  } catch {
+    wlMsg('Could not reach the server.');
+  }
+}
+
+const STOP_CODES = ['rate_limited', 'bad_key', 'missing_key'];
+
+/** Loads stale/missing tickers one at a time; stops on the first limit or key error. */
+async function loadWatchlist() {
+  const { todo } = loadCost();
+  const btn = $('wl-load');
+  btn.disabled = true;
+  const skipped = [];
+  const failed = [];
+  let stopReason = null;
+  let loaded = 0;
+  for (let i = 0; i < todo.length; i++) {
+    const sym = todo[i].symbol;
+    if (stopReason) {
+      skipped.push(sym);
+      continue;
+    }
+    wlMsg(`Loading ${sym} (${i + 1}/${todo.length})…`);
+    try {
+      const res = await fetch(`/api/analyze/${encodeURIComponent(sym)}`);
+      const d = await res.json();
+      showUsage(d.usage);
+      const codes = res.ok ? d.failedCodes || [] : [d.code];
+      const stop = codes.find((c) => STOP_CODES.includes(c));
+      if (stop) {
+        stopReason = res.ok ? (d.warnings || []).join(' ') : d.error;
+        if (res.ok) loaded++;
+        else skipped.push(sym);
+      } else if (res.ok) loaded++;
+      else failed.push(`${sym} (${d.error})`);
+    } catch {
+      stopReason = 'Could not reach the server.';
+      skipped.push(sym);
+    }
+    await refreshWatchlist();
+  }
+  const parts = [`Loaded ${loaded} of ${todo.length}.`];
+  if (stopReason) parts.push(`Stopped early: ${stopReason.replace(/\.\s*$/, '')}.`);
+  if (skipped.length) parts.push(`Not loaded: ${skipped.join(', ')}.`);
+  if (failed.length) parts.push(`Failed: ${failed.join('; ')}.`);
+  wlMsg(parts.join(' '));
+  updateLoadBtn();
+}
+
+$('wl-load').addEventListener('click', loadWatchlist);
+$('watch-btn').addEventListener('click', () => currentSymbol && watchlistRequest('POST', currentSymbol));
+$('wl-body').addEventListener('click', (ev) => {
+  const rm = ev.target.closest('[data-remove]');
+  if (rm) return watchlistRequest('DELETE', rm.dataset.remove);
+  const tr = ev.target.closest('tr');
+  if (tr) {
+    $('ticker').value = tr.dataset.symbol;
+    showTicker(tr.dataset.symbol, true);
+  }
+});
+document.querySelector('#wl-table thead').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-sort]');
+  if (!b) return;
+  const key = b.dataset.sort;
+  sort = sort.key === key ? { key, dir: -sort.dir } : { key, dir: key === 'symbol' ? 1 : -1 };
+  renderWatchlist();
+});
+
+fetch('/api/usage')
+  .then((r) => r.json())
+  .then((d) => {
+    showUsage(d.usage, d.limits);
+    const missing = Object.entries(d.keys).filter(([, ok]) => !ok).map(([k]) => k);
+    if (missing.length) setStatus(`Missing API key(s) in .env: ${missing.join(', ')}`, true);
+  })
+  .catch(() => {});
+
+refreshWatchlist(); // cache-only: spends no API calls

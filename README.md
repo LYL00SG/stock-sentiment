@@ -1,0 +1,45 @@
+# Stock Sentiment
+
+Search a US ticker and get a **Buy / Hold / Sell** signal from news sentiment plus price momentum.
+Experimental and educational only. **Not financial advice.**
+
+## Setup
+
+1. Get free API keys (email signup, no card):
+   - Marketaux (news + per-ticker sentiment): https://www.marketaux.com/
+   - Twelve Data (daily prices): https://twelvedata.com/ (free plan is non-commercial)
+2. Copy `.env.example` to `.env` and paste in both keys.
+3. `npm install`
+4. `npm start`, then open http://localhost:3000
+
+`npm test` runs the unit tests (Node's built-in test runner).
+
+## How the signal works
+
+Score from -1 to +1 = 50% sentiment + 50% momentum.
+
+- **Sentiment**: Marketaux's per-ticker score for ~9 articles from the last 7 days, averaged and weighted by article relevance. Articles with a Marketaux relevance score under 5 are still listed (dimmed) but not counted.
+- **Momentum**: average of two checks (+1 / -1 each): price vs 50-day average, and 50-day vs 200-day average.
+- **Buy** at +0.25 or above, **Sell** at -0.25 or below, otherwise **Hold**. Fewer than 3 articles (or one data source missing) is flagged "low confidence".
+
+Weights and thresholds are constants in `lib/signal.js`.
+
+## Watchlist
+
+- Analyze a ticker, then press **+ Watch** (max 10; only successfully analyzed tickers can be added). Remove with the × on a row.
+- The table (sortable by any column) is built from cache only, so opening the page spends no API calls. Clicking a row opens its detail view, also from cache.
+- **Load watchlist** refreshes missing or stale tickers one at a time and shows the worst-case call cost first. It stops at the first rate-limit or key error, keeps what it loaded, and lists the tickers it skipped.
+- The list is stored in `.cache/watchlist.json`.
+
+## Free-tier budget
+
+A new ticker costs 3 Marketaux calls (limit 100/day) and 1 Twelve Data call (limit 800/day).
+Results are cached in `.cache/` (sentiment 6 h, prices 15 min), so repeat lookups are free.
+If an API fails or a limit is hit, the app shows the error and any cached data. It never shows made-up data.
+
+## Layout
+
+- `server.js`: Express server
+- `lib/`: `providers.js` (API clients), `cache.js`, `analyze.js`, `signal.js` (pure scoring)
+- `public/`: frontend (vanilla JS + Chart.js)
+- `test/`: unit tests
