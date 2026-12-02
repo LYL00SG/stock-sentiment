@@ -3,27 +3,65 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Stock Sentiment</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&family=Schibsted+Grotesk:wght@400..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
-  <header>
+  <header class="masthead">
     <h1>Stock Sentiment</h1>
-    <p class="sub">News sentiment + price momentum, combined into a Buy / Hold / Sell signal.</p>
+    <p class="sub">What recent news and the price trend say about a US stock.</p>
+    <form id="search" autocomplete="off">
+      <label for="ticker" class="sr">US ticker symbol</label>
+      <input id="ticker" name="ticker" placeholder="Enter a ticker, such as AAPL" maxlength="6" required>
+      <button type="submit">Analyze</button>
+    </form>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="warnings"></div>
   </header>
 
-  <form id="search" autocomplete="off">
-    <label for="ticker" class="sr">US ticker symbol</label>
-    <input id="ticker" name="ticker" placeholder="Ticker, e.g. AAPL" maxlength="6" required>
-    <button type="submit">Analyze</button>
-  </form>
+  <section id="result" class="verdict" hidden aria-label="Analysis result">
+    <div class="verdict-top">
+      <div class="verdict-id">
+        <div class="sym-row">
+          <span id="sym" class="sym"></span>
+          <button id="watch-btn" type="button" class="secondary" hidden>+ Watch</button>
+        </div>
+        <div id="badge" class="badge">–</div>
+        <div id="score" class="score"></div>
+        <div id="lowconf" class="lowconf" hidden>Low confidence: limited data</div>
+      </div>
+      <div class="verdict-why">
+        <div id="ruler" class="ruler" role="img" aria-label="Signal scale">
+          <div class="zones"><span class="z sell">Sell</span><span class="z hold">Hold</span><span class="z buy">Buy</span></div>
+          <div id="mk-news" class="mk news"><b>News</b><i></i></div>
+          <div id="mk-trend" class="mk trend"><i></i><b>Trend</b></div>
+          <div id="mk-blend" class="mk blend"><i></i></div>
+          <div class="scale"><span>−1</span><span>−0.25</span><span>+0.25</span><span>+1</span></div>
+        </div>
+        <p class="ruler-note">The tall bar is the combined signal.</p>
+        <h2 class="sr">Why this signal</h2>
+        <dl id="why"></dl>
+      </div>
+    </div>
 
-  <div id="status" role="status" aria-live="polite"></div>
-  <div id="warnings"></div>
+    <figure class="chart-block">
+      <figcaption>Price over six months</figcaption>
+      <div class="chart-wrap"><canvas id="chart" role="img" aria-label="Price chart with 50 and 200 day moving averages"></canvas></div>
+    </figure>
 
-  <section id="trending" class="card">
-    <div class="wl-head">
+    <div class="headlines-block">
+      <h2>Recent headlines</h2>
+      <ul id="headlines" class="headlines"></ul>
+    </div>
+  </section>
+
+  <section id="trending" class="block">
+    <div class="block-head">
       <h2>Recent positive news</h2>
       <div class="tr-controls">
         <label class="sr" for="tr-industry">Industry</label>
@@ -35,65 +73,39 @@
     <div class="table-wrap" id="tr-wrap" hidden>
       <table id="tr-table">
         <thead>
-          <tr><th>#</th><th>Ticker</th><th>Company</th><th>Industry</th><th>Sentiment</th><th>Stories</th></tr>
+          <tr><th class="rank">#</th><th>Ticker</th><th>Company</th><th>Industry</th><th class="num">Sentiment</th><th class="num">Stories</th></tr>
         </thead>
         <tbody id="tr-body"></tbody>
       </table>
     </div>
     <p id="tr-empty" class="usage" hidden></p>
-    <p class="usage">Built from a small sample of recent, strongly positive US stock news (3 articles per industry). It is not a market-wide ranking. Click a row for the full analysis.</p>
+    <p class="note">Built from a small sample of recent, strongly positive US stock news (3 articles per industry), so it is not a market-wide ranking. Select a row for the full analysis.</p>
     <p class="disclaimer">Not financial advice. Positive news does not mean a stock will rise.</p>
   </section>
 
-  <section id="watchlist" class="card">
-    <div class="wl-head">
+  <section id="watchlist" class="block">
+    <div class="block-head">
       <h2>Watchlist</h2>
       <button id="wl-load" type="button" class="secondary" disabled>Load watchlist</button>
     </div>
     <div id="wl-msg" class="usage" role="status" aria-live="polite"></div>
-    <p id="wl-empty" class="usage">No tickers yet. Analyze a ticker, then press "+ Watch".</p>
+    <p id="wl-empty" class="usage">No tickers yet. Analyze a ticker, then press “+ Watch”.</p>
     <div class="table-wrap" id="wl-wrap" hidden>
       <table id="wl-table">
         <thead>
           <tr>
             <th><button type="button" data-sort="symbol">Ticker</button></th>
             <th><button type="button" data-sort="signal">Signal</button></th>
-            <th><button type="button" data-sort="score">Score</button></th>
-            <th><button type="button" data-sort="sentiment">Sentiment</button></th>
-            <th><button type="button" data-sort="momentum">Momentum</button></th>
-            <th><button type="button" data-sort="price">Price</button></th>
+            <th class="num"><button type="button" data-sort="score">Score</button></th>
+            <th class="num"><button type="button" data-sort="sentiment">Sentiment</button></th>
+            <th class="num"><button type="button" data-sort="momentum">Momentum</button></th>
+            <th class="num"><button type="button" data-sort="price">Price</button></th>
             <th><button type="button" data-sort="updated">Updated</button></th>
             <th><span class="sr">Remove</span></th>
           </tr>
         </thead>
         <tbody id="wl-body"></tbody>
       </table>
-    </div>
-  </section>
-
-  <section id="result" hidden>
-    <div class="grid">
-      <div class="card signal-card">
-        <div class="label">Signal for <span id="sym"></span></div>
-        <div id="badge" class="badge">–</div>
-        <div id="score" class="score"></div>
-        <div id="lowconf" class="lowconf" hidden>Low confidence: limited data</div>
-        <button id="watch-btn" type="button" class="secondary" hidden>+ Watch</button>
-      </div>
-      <div class="card why">
-        <h2>Why this signal</h2>
-        <dl id="why"></dl>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Price, last ~6 months</h2>
-      <div class="chart-wrap"><canvas id="chart" role="img" aria-label="Price chart with 50 and 200 day moving averages"></canvas></div>
-    </div>
-
-    <div class="card">
-      <h2>Recent headlines</h2>
-      <ul id="headlines" class="headlines"></ul>
     </div>
   </section>
 

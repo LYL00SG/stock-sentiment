@@ -6,8 +6,11 @@ let sort = { key: 'score', dir: -1 };
 let loading = false; // a watchlist load is running
 
 const fmt = (n, d = 2) => (n == null ? 'n/a' : Number(n).toFixed(d));
-const signed = (n) => (n == null ? 'n/a' : (n > 0 ? '+' : '') + Number(n).toFixed(2));
+const signed = (n) => (n == null ? 'n/a' : (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Number(n)).toFixed(2)); // true minus sign
 const when = (ms) => (ms ? new Date(ms).toLocaleString() : 'n/a');
+const nice = (label) => label.charAt(0) + label.slice(1).toLowerCase(); // BUY -> Buy
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+let lastChart = null; // kept so the chart can be redrawn when the system light/dark setting changes
 
 function el(tag, props = {}, text) {
   const e = document.createElement(tag);
@@ -39,19 +42,55 @@ function renderWarnings(list) {
   box.replaceChildren(...list.map((w) => el('div', { className: 'warning' }, w)));
 }
 
+/** One plain sentence on what the price trend is doing. */
+function trendPhrase(m) {
+  if (!m) return 'No price data.';
+  const parts = [`price ${m.price > m.ma50 ? 'above' : m.price < m.ma50 ? 'below' : 'at'} its 50-day average`];
+  if (m.ma200 != null) parts.push(`the 50-day ${m.ma50 > m.ma200 ? 'above' : m.ma50 < m.ma200 ? 'below' : 'level with'} the 200-day`);
+  return parts.join(', ');
+}
+
 function renderWhy(d) {
   const s = d.signal;
   const rows = [
-    ['Sentiment (50%)', s.sentimentScore == null ? 'n/a' : `${signed(s.sentimentScore)} from ${s.articleCount} relevant article(s), relevance-weighted`],
-    ['Momentum (50%)', s.momentumScore == null ? 'n/a' : signed(s.momentumScore)],
+    [
+      'News sentiment',
+      s.sentimentScore == null
+        ? 'No usable articles.'
+        : `${signed(s.sentimentScore)} from ${s.articleCount} relevant ${s.articleCount === 1 ? 'article' : 'articles'}. Counts for half the score.`,
+    ],
+    ['Price trend', s.momentumScore == null ? 'No price data.' : `${signed(s.momentumScore)}: ${trendPhrase(d.momentum)}. Counts for half the score.`],
   ];
   if (d.momentum) {
     rows.push(['Price', fmt(d.momentum.price)]);
     rows.push(['50-day average', fmt(d.momentum.ma50)]);
     rows.push(['200-day average', fmt(d.momentum.ma200)]);
   }
-  rows.push(['Rule', 'Buy ≥ +0.25, Sell ≤ -0.25, otherwise Hold']);
+  rows.push(['Rule', 'Buy at +0.25 or above, Sell at −0.25 or below, otherwise Hold.']);
   $('why').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+}
+
+/** Places a marker on the −1..+1 ruler; animates in from the middle. */
+function setMarker(id, value, text) {
+  const m = $(id);
+  m.hidden = value == null;
+  if (value == null) return;
+  const p = (Math.max(-1, Math.min(1, value)) + 1) / 2;
+  m.querySelector('b') && (m.querySelector('b').textContent = text);
+  m.dataset.edge = p < 0.14 ? 'start' : p > 0.86 ? 'end' : '';
+  m.style.setProperty('--pos', '0.5');
+  void m.offsetWidth; // commit the starting position so the move below animates
+  requestAnimationFrame(() => m.style.setProperty('--pos', String(p)));
+}
+
+function renderRuler(s) {
+  setMarker('mk-news', s.sentimentScore, `News ${signed(s.sentimentScore)}`);
+  setMarker('mk-trend', s.momentumScore, `Trend ${signed(s.momentumScore)}`);
+  setMarker('mk-blend', s.score, '');
+  $('ruler').setAttribute(
+    'aria-label',
+    `Signal ${signed(s.score)} on a scale from −1 to +1: ${nice(s.label)}. News ${signed(s.sentimentScore)}, price trend ${signed(s.momentumScore)}.`
+  );
 }
 
 function renderHeadlines(list) {
@@ -73,8 +112,8 @@ function renderHeadlines(list) {
         link = null;
       }
       body.append(link ? el('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, h.title) : el('span', {}, h.title));
-      const note = h.counted ? '' : ' · not counted (low relevance or duplicate)';
-      body.append(el('div', { className: 'meta' }, `${h.source || ''} · ${h.publishedAt ? new Date(h.publishedAt).toLocaleDateString() : ''}${note}`));
+      const byline = [h.source, h.publishedAt && new Date(h.publishedAt).toLocaleDateString()].filter(Boolean).join(', ');
+      body.append(el('div', { className: 'meta' }, h.counted ? byline : `${byline}${byline ? '. ' : ''}Not counted: low relevance or duplicate.`));
       if (!h.counted) li.style.opacity = '0.6';
       li.append(body);
       return li;
@@ -83,19 +122,25 @@ function renderHeadlines(list) {
 }
 
 function renderChart(c) {
+  lastChart = c;
   if (chart) chart.destroy();
   if (!c || typeof Chart === 'undefined') return;
-  const line = (label, data, color, width = 1.5) => ({
+  // Colors come from the stylesheet so the chart follows the light/dark theme.
+  const ink = cssVar('--ink');
+  const muted = cssVar('--ink-2');
+  const rule = cssVar('--rule');
+  const line = (label, data, color, width = 1.75) => ({
     label, data, borderColor: color, borderWidth: width, pointRadius: 0, tension: 0.1, spanGaps: false,
   });
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
   chart = new Chart($('chart'), {
     type: 'line',
     data: {
       labels: c.dates,
       datasets: [
-        line('Close', c.close, '#e6eaf0', 2),
-        line('50-day avg', c.ma50, '#5b9dff'),
-        line('200-day avg', c.ma200, '#f5b942'),
+        line('Close', c.close, ink, 2.25),
+        line('50-day average', c.ma50, cssVar('--c50')),
+        line('200-day average', c.ma200, cssVar('--c200')),
       ],
     },
     options: {
@@ -103,13 +148,15 @@ function renderChart(c) {
       maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
       scales: {
-        x: { ticks: { color: '#8b95a5', maxTicksLimit: 8 }, grid: { color: '#262d38' } },
-        y: { ticks: { color: '#8b95a5' }, grid: { color: '#262d38' } },
+        x: { ticks: { color: muted, maxTicksLimit: window.innerWidth < 640 ? 4 : 8, maxRotation: 0 }, grid: { color: rule } },
+        y: { ticks: { color: muted }, grid: { color: rule } },
       },
-      plugins: { legend: { labels: { color: '#e6eaf0' } } },
+      plugins: { legend: { align: 'start', labels: { color: ink, usePointStyle: true, pointStyle: 'line', boxWidth: 28 } } },
     },
   });
 }
+
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => lastChart && renderChart(lastChart));
 
 function render(d) {
   $('result').hidden = false;
@@ -118,17 +165,18 @@ function render(d) {
   const s = d.signal;
   if (s) {
     const b = $('badge');
-    b.textContent = s.label;
+    b.textContent = nice(s.label);
     b.className = `badge ${s.label}`;
-    $('score').textContent = `Score ${signed(s.score)} (range -1 to +1)`;
+    $('score').textContent = `Score ${signed(s.score)} on a scale from −1 to +1`;
     $('lowconf').hidden = !s.lowConfidence;
     renderWhy(d);
+    renderRuler(s);
   }
   renderChart(d.chart);
   renderHeadlines(d.headlines);
   renderWarnings(d.warnings);
   $('disclaimer').textContent = d.disclaimer;
-  $('updated').textContent = `News updated: ${when(d.updated.news)} · Prices updated: ${when(d.updated.prices)}`;
+  $('updated').textContent = `News updated ${when(d.updated.news)}. Prices updated ${when(d.updated.prices)}.`;
   showUsage(d.usage);
   updateWatchBtn();
 }
@@ -224,13 +272,13 @@ function renderWatchlist() {
       tr.dataset.symbol = item.symbol;
       tr.append(el('td', {}, item.symbol));
       const sigTd = el('td');
-      if (sig) sigTd.append(el('span', { className: `sig ${sig.label}` }, sig.label + (sig.lowConfidence ? ' (low conf.)' : '')));
+      if (sig) sigTd.append(el('span', { className: `sig ${sig.label}` }, nice(sig.label) + (sig.lowConfidence ? ' (low confidence)' : '')));
       else sigTd.textContent = 'not loaded';
       tr.append(sigTd);
-      tr.append(el('td', {}, sig ? signed(sig.score) : '–'));
-      tr.append(el('td', {}, sig ? signed(sig.sentimentScore) : '–'));
-      tr.append(el('td', {}, sig ? signed(sig.momentumScore) : '–'));
-      tr.append(el('td', {}, s && s.price != null ? fmt(s.price) : '–'));
+      tr.append(el('td', { className: 'num' }, sig ? signed(sig.score) : '–'));
+      tr.append(el('td', { className: 'num' }, sig ? signed(sig.sentimentScore) : '–'));
+      tr.append(el('td', { className: 'num' }, sig ? signed(sig.momentumScore) : '–'));
+      tr.append(el('td', { className: 'num' }, s && s.price != null ? fmt(s.price) : '–'));
       const stale = item.needs.news || item.needs.prices;
       tr.append(el('td', {}, s ? `${when(s.updated.prices || s.updated.news)}${stale ? ' (stale)' : ''}` : '–'));
       const rmTd = el('td');
@@ -258,8 +306,9 @@ function updateLoadBtn() {
   const b = $('wl-load');
   const c = loadCost();
   b.disabled = loading || c.todo.length === 0;
+  const calls = [c.news && `${c.news} news`, c.prices && `${c.prices} price`].filter(Boolean).join(' + ');
   b.textContent = c.todo.length
-    ? `Load ${c.todo.length} ticker${c.todo.length > 1 ? 's' : ''} (up to ${c.news} news + ${c.prices} price calls)`
+    ? `Load ${c.todo.length} ticker${c.todo.length > 1 ? 's' : ''} (up to ${calls} calls)`
     : 'Watchlist up to date';
 }
 
@@ -401,12 +450,12 @@ function renderTrending() {
       tr_.dataset.symbol = r.symbol;
       if (r.headline) tr_.title = `${r.headline.title} (${r.headline.source || 'unknown source'})`;
       tr_.append(
-        el('td', {}, String(i + 1)),
+        el('td', { className: 'rank' }, String(i + 1)),
         el('td', {}, r.symbol),
-        el('td', {}, r.name),
+        el('td', { className: 'name' }, r.name),
         el('td', {}, r.industry),
-        el('td', {}, signed(r.sentiment)),
-        el('td', {}, r.limited ? `${r.stories} (limited data)` : String(r.stories))
+        el('td', { className: 'num' }, signed(r.sentiment)),
+        el('td', { className: 'num' }, r.limited ? `${r.stories} (limited data)` : String(r.stories))
       );
       return tr_;
     })
